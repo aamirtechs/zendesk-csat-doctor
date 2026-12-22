@@ -148,6 +148,14 @@ Exit codes: 0 pass, 1 findings fail under --check,
 2 usage or file error (missing file, missing required
 column, unreadable date, bad --scale-map).
 
+After the headline, **By week** shows the trend from
+oldest to newest. Each ticket counts once, in the
+Monday-to-Sunday week of its latest rating's `created_at`.
+Weeks with no good or bad ratings are omitted. Each
+week uses the same CSAT and response-rate formulas as
+the headline. With `--json`, the same rows appear in
+`by_week`; `week_start` is the Monday date (YYYY-MM-DD).
+
 ## Example: sample file
 
 `examples/sample.csv` has 31 rows: 28 rated tickets
@@ -173,6 +181,12 @@ unoffered           1
 CSAT           71.43%
 response rate  96.55%
 verdict          FAIL
+
+By week:
+week start     rated  good   bad     CSAT response
+2026-11-16         1     0     1    0.00%  100.00%
+2026-11-30        25    18     7   72.00%  100.00%
+2026-12-07         2     2     0  100.00%  100.00%
 
 By assignee:
 assignee       rated  good   bad     CSAT response flag   
@@ -285,6 +299,11 @@ CSAT           91.67%
 response rate  100.00%
 verdict          PASS
 
+By week:
+week start     rated  good   bad     CSAT response
+2026-11-30        10     9     1   90.00%  100.00%
+2026-12-07         2     2     0  100.00%  100.00%
+
 By assignee:
 assignee       rated  good   bad     CSAT response flag   
 Ana               12    11     1   91.67%  100.00% OK     
@@ -375,7 +394,7 @@ passes `--check` with exit code 0 but fails
 python3 -m unittest discover -s tests
 ```
 
-49 tests, all passing. They cover every boundary
+The tests cover weekly trends and every boundary
 case above: the CSAT and response-rate lines, the
 28-day late-rating edge to the second, the zero-rated
 n/a case, the small-sample info, the exact agent

@@ -830,6 +830,32 @@ def audit(deduped, duplicate_groups, as_of, columns,
     return findings, notes
 
 
+def weekly_trend(deduped):
+    """Group each ticket's latest rating by the Monday of its ISO week."""
+    weeks = {}
+    for row in deduped:
+        day = row["created_at"].date()
+        monday = day - timedelta(days=day.weekday())
+        weeks.setdefault(monday, []).append(row)
+
+    table = []
+    for monday, rows in sorted(weeks.items()):
+        csat = csat_of(rows)
+        if csat is None:
+            continue
+        good = sum(1 for row in rows if row["score"] == "good")
+        bad = sum(1 for row in rows if row["score"] == "bad")
+        table.append({
+            "week_start": monday.isoformat(),
+            "rated": good + bad,
+            "good": good,
+            "bad": bad,
+            "csat": csat,
+            "response_rate": response_rate_of(rows),
+        })
+    return table
+
+
 def summarize(rows, deduped, findings,
               agent_min=DEFAULT_AGENT_MIN,
               agent_gap=DEFAULT_AGENT_GAP,
@@ -975,6 +1001,7 @@ def summarize(rows, deduped, findings,
         "infos": infos,
         "date_min": min(created_dates) if created_dates else None,
         "date_max": max(created_dates) if created_dates else None,
+        "by_week": weekly_trend(deduped),
         "by_assignee": assignee_table,
         "by_group": build_group_table("group"),
         "by_channel": build_group_table("channel"),
@@ -1016,6 +1043,18 @@ def render_text(source, as_of, summary, findings, notes,
                                     summary["response_rate"])))
     lines.append("%-14s %6s" % ("verdict",
                                 summary["verdict"]))
+    if summary["by_week"]:
+        lines.append("")
+        lines.append("By week:")
+        lines.append("%-14s %5s %5s %5s %8s %8s"
+                     % ("week start", "rated", "good", "bad",
+                        "CSAT", "response"))
+        for entry in summary["by_week"]:
+            lines.append("%-14s %5d %5d %5d %8s %8s"
+                         % (entry["week_start"], entry["rated"],
+                            entry["good"], entry["bad"],
+                            pct_text(entry["csat"]),
+                            pct_text(entry["response_rate"])))
     lines.append("")
     lines.append("By assignee:")
     lines.append("%-14s %5s %5s %5s %8s %8s %-7s"
@@ -1097,7 +1136,7 @@ def render_json(source, as_of, summary, findings, notes):
             "%Y-%m-%d %H:%M")
     report["date_min"] = report.get("date_min")
     report["date_max"] = report.get("date_max")
-    for entry in report["by_assignee"]:
+    for entry in report["by_week"] + report["by_assignee"]:
         entry["csat"] = (round(entry["csat"], 2)
                          if entry["csat"] is not None else None)
         entry["response_rate"] = (

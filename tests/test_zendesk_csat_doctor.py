@@ -242,6 +242,7 @@ class BoundaryTests(CliTestCase):
         self.assertIn("n/a", text)
         self.assertIn("csat.no-ratings", text)
         code, report = self.findings_for(to_csv(rows))
+        self.assertEqual(report["by_week"], [])
         codes = [item["code"] for item in report["findings"]]
         self.assertNotIn("csat.low-score", codes)
         self.assertNotIn("csat.agent-outlier", codes)
@@ -352,6 +353,24 @@ class BoundaryTests(CliTestCase):
         example_ids = [item["rating_id"]
                        for item in dup[0]["examples"]]
         self.assertEqual(example_ids, ["R-1", "R-2"])
+
+    def test_weekly_trend_uses_latest_rating_across_weeks(self):
+        rows = [rating("R1", "T1", "bad", "2025-12-28 23:59", "Ana"),
+                rating("R2", "T1", "good", "2025-12-29 00:00", "Ana"),
+                rating("R3", "T2", "offered", "2026-01-01 09:00", "Ana"),
+                rating("R4", "T3", "offered", "2026-01-02 09:00", "Ana"),
+                rating("R5", "T4", "unoffered", "2026-01-03 09:00", "Ana")]
+        content = to_csv(rows)
+        _, report = self.findings_for(content)
+        self.assertEqual(report["by_week"], [{
+            "week_start": "2025-12-29", "rated": 1, "good": 1,
+            "bad": 0, "csat": 100.0, "response_rate": 33.33,
+        }])
+        _, text = self.run_text(content)
+        self.assertLess(text.index("Headline:"), text.index("By week:"))
+        self.assertLess(text.index("By week:"), text.index("By assignee:"))
+        self.assertIn("2025-12-29 1 1 0 100.00% 33.33%",
+                      " ".join(text.split()))
 
     def test_tickets_absent_note(self):
         rows = good_rows(1)
@@ -656,6 +675,14 @@ class ExampleFileTests(CliTestCase):
         self.assertEqual(report["bad"], 8)
         self.assertEqual(report["csat"], 71.43)
         self.assertEqual(report["response_rate"], 96.55)
+        self.assertEqual(report["by_week"], [
+            {"week_start": "2026-11-16", "rated": 1, "good": 0,
+             "bad": 1, "csat": 0.0, "response_rate": 100.0},
+            {"week_start": "2026-11-30", "rated": 25, "good": 18,
+             "bad": 7, "csat": 72.0, "response_rate": 100.0},
+            {"week_start": "2026-12-07", "rated": 2, "good": 2,
+             "bad": 0, "csat": 100.0, "response_rate": 100.0},
+        ])
         self.assertEqual(len(report["findings"]), 11)
         self.assertEqual(report["errors"], 1)
         self.assertEqual(report["warnings"], 9)
@@ -682,6 +709,9 @@ class ExampleFileTests(CliTestCase):
         self.assertEqual(code, 0)
         self.assertEqual(len(report["findings"]), 0)
         self.assertEqual(report["csat"], 91.67)
+        self.assertEqual([(week["week_start"], week["csat"])
+                          for week in report["by_week"]],
+                         [("2026-11-30", 90.0), ("2026-12-07", 100.0)])
         self.assertEqual(report["verdict"], "PASS")
 
     def test_warnings_only_counts(self):

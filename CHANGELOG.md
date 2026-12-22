@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+* Show weekly CSAT and response rates after the headline
+  and in the JSON `by_week` list, counting each ticket
+  once in the week of its latest rating.
+
 ## 1.0.0 - 2026-12-10
 
 Initial release.
