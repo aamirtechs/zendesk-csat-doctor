@@ -140,13 +140,29 @@ positional ratings.csv
                         group-concentration check (default: assignee)
 --tickets PATH          optional tickets CSV for the
                         bad-no-followup check
+--reason-map SPEC       group bad-rating reasons under shared
+                        labels in the text and JSON reports
 --scale-map SPEC        map numeric scores, for example
                         1-3:bad,4-5:good
 ```
 
 Exit codes: 0 pass, 1 findings fail under --check,
 2 usage or file error (missing file, missing required
-column, unreadable date, bad --scale-map).
+column, unreadable date, bad --scale-map or --reason-map).
+
+### Group similar reasons
+
+Use `--reason-map "slow:Slow response,late:Slow response"`
+to count `SLOW`, `late` and `Slow response` in one row.
+Separate pairs with commas. The first colon in each
+pair separates the original reason from its label.
+Both parts must be nonempty after trimming whitespace.
+
+Matching ignores case and surrounding whitespace and
+uses the whole reason. The last mapping for a key wins.
+Labels keep their spelling and are applied once.
+Unmatched reasons keep their existing names. Ratings
+with a blank reason still trigger the same warning.
 
 ## Example: sample file
 
@@ -362,9 +378,10 @@ passes `--check` with exit code 0 but fails
   flagged while 14.99 is not.
 * An unreadable created, solved, or ticket created
   date exits 2, as does a missing file, a missing
-  required column, and a bad --scale-map. A malformed
-  row (wrong field count) is reported as a finding and
-  skipped, and the rest of the export is still audited.
+  required column, or an invalid mapping for either
+  --scale-map or --reason-map. A malformed row (wrong
+  field count) is reported as a finding and skipped,
+  and the rest of the export is still audited.
 * An --as-of date in the future is not an error. An
   offered rating counts as expired only when it is
   more than 28 days before the as-of date.
@@ -375,13 +392,13 @@ passes `--check` with exit code 0 but fails
 python3 -m unittest discover -s tests
 ```
 
-49 tests, all passing. They cover every boundary
+54 tests, all passing. They cover every boundary
 case above: the CSAT and response-rate lines, the
 28-day late-rating edge to the second, the zero-rated
 n/a case, the small-sample info, the exact agent
 minimum and gap, score normalization, whitespace-only
 comments, duplicate-ticket math, the skipped-check
-notes, --scale-map mapping and errors, BOM, CRLF, and
+notes, --scale-map and --reason-map, BOM, CRLF, and
 quoted commas, a future --as-of date, the tickets
 follow-up check, and the exact counts of all three
 example files.

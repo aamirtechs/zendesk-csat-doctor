@@ -453,6 +453,45 @@ class CheckTests(CliTestCase):
                    if item["code"] == "csat.bad-without-reason"]
         self.assertEqual(len(missing), 1)
 
+    def test_reason_map_merges_with_existing_label(self):
+        rows = bad_rows(1, reason="took too long")
+        rows += bad_rows(1, start=2, reason="Slow response")
+        args = ["--reason-map", "took too long:Slow response"]
+        code, report = self.findings_for(to_csv(rows), args)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["bad_reasons"], [
+            {"reason": "Slow response", "count": 2}])
+        code, text = self.run_text(to_csv(rows), args)
+        self.assertRegex(text, r"(?m)^Slow response +2$")
+        self.assertNotIn("took too long", text)
+
+    def test_reason_map_only_changes_the_reasons_table(self):
+        rows = bad_rows(1, reason="  SLOW ")
+        rows += bad_rows(1, start=2, reason="Late")
+        rows += bad_rows(1, start=3, reason="Slow delivery")
+        rows += bad_rows(1, start=4, reason=" ")
+        content = to_csv(rows)
+        path = self.write_file(content)
+        args = [path, "--as-of", "2026-12-10", "--json"]
+        _, before, _ = self.run_cli(args)
+        code, after, _ = self.run_cli(args + [
+            "--reason-map",
+            " slow : Slow response , LATE:Slow response"])
+        self.assertEqual(code, 0)
+        expected = json.loads(before)
+        expected["bad_reasons"] = [
+            {"reason": "Slow response", "count": 2},
+            {"reason": "Slow delivery", "count": 1}]
+        self.assertEqual(json.loads(after), expected)
+
+    def test_last_mapping_wins_without_chaining(self):
+        code, report = self.findings_for(
+            to_csv(bad_rows(1, reason="slow")),
+            ["--reason-map", "slow:Wait,SLOW:Late,Late:Other"])
+        self.assertEqual(code, 0)
+        self.assertEqual(report["bad_reasons"], [
+            {"reason": "Late", "count": 1}])
+
     def test_group_concentration_by_group(self):
         rows = bad_rows(5, assignee="Ana", start=1,
                         group="Billing")
@@ -634,6 +673,16 @@ class ExitCodeTests(CliTestCase):
         with open(out_path, encoding="utf-8") as handle:
             self.assertIn("All ratings clean.", handle.read())
 
+    def test_bad_reason_map_exits_2(self):
+        path = self.write_file(to_csv(bad_rows(1)))
+        for spec in ("slow", " :Slow response", "slow: ", "a:b,"):
+            with self.subTest(spec=spec):
+                code, stdout, stderr = self.run_cli(
+                    [path, "--reason-map", spec])
+                self.assertEqual(code, 2)
+                self.assertEqual(stdout, "")
+                self.assertIn("--reason-map", stderr)
+
     def test_bad_scale_map_exits_2(self):
         rows = good_rows(1)
         path = self.write_file(to_csv(rows))
@@ -661,6 +710,17 @@ class ExampleFileTests(CliTestCase):
         self.assertEqual(report["warnings"], 9)
         self.assertEqual(report["infos"], 1)
         self.assertEqual(report["verdict"], "FAIL")
+
+    def test_unmatched_reason_map_keeps_sample_counts(self):
+        path = os.path.join(REPO, "examples", "sample.csv")
+        code, stdout, _ = self.run_cli([
+            path, "--as-of", "2026-12-10", "--json",
+            "--reason-map", "took too long:Slow response"])
+        self.assertEqual(code, 0)
+        reasons = json.loads(stdout)["bad_reasons"]
+        self.assertEqual(sum(r["count"] for r in reasons), 6)
+        self.assertEqual(reasons[0], {
+            "reason": "Slow response", "count": 4})
 
     def test_sample_with_tickets_adds_three_followups(self):
         path = os.path.join(REPO, "examples", "sample.csv")

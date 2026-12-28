@@ -166,6 +166,21 @@ def parse_timestamp(text):
     return parsed
 
 
+def parse_reason_map(spec):
+    """Map case-insensitive reason names to display labels."""
+    labels = {}
+    for part in spec.split(","):
+        key, _, label = part.partition(":")
+        key = key.strip().casefold()
+        label = label.strip()
+        if not key or not label:
+            raise ValueError(
+                "--reason-map part %r must look like "
+                "slow:Slow response" % part)
+        labels[key] = label
+    return labels
+
+
 def parse_scale_map(spec):
     """Parse a --scale-map spec into a list of ranges.
 
@@ -833,7 +848,7 @@ def audit(deduped, duplicate_groups, as_of, columns,
 def summarize(rows, deduped, findings,
               agent_min=DEFAULT_AGENT_MIN,
               agent_gap=DEFAULT_AGENT_GAP,
-              csat_warn=DEFAULT_CSAT_WARN):
+              csat_warn=DEFAULT_CSAT_WARN, reason_map=None):
     """Return the headline counts and tables for the report."""
     rated = [row for row in deduped
              if row["score"] in RATED_SCORES]
@@ -951,6 +966,8 @@ def summarize(rows, deduped, findings,
         reason = row["reason"].strip()
         if not reason:
             continue
+        if reason_map:
+            reason = reason_map.get(reason.casefold(), reason)
         reasons[reason] = reasons.get(reason, 0) + 1
     reason_table = [{"reason": reason, "count": count}
                     for reason, count in sorted(
@@ -1199,6 +1216,11 @@ def build_parser():
                         "(ticket_id, status, last_reply_at, "
                         "reopened_at) for the bad-no-followup "
                         "check")
+    parser.add_argument("--reason-map", default=None,
+                        metavar="SPEC",
+                        help="group bad-rating reasons, "
+                        "for example slow:Slow response,"
+                        "late:Slow response")
     parser.add_argument("--scale-map", default=None,
                         help="map numeric scores, for example "
                         "1-3:bad,4-5:good")
@@ -1235,12 +1257,15 @@ def main(argv=None):
               "--response-warn", file=sys.stderr)
         return 2
     scale_map = None
-    if args.scale_map is not None:
-        try:
+    reason_map = None
+    try:
+        if args.scale_map is not None:
             scale_map = parse_scale_map(args.scale_map)
-        except ValueError as exc:
-            print("error: %s" % exc, file=sys.stderr)
-            return 2
+        if args.reason_map is not None:
+            reason_map = parse_reason_map(args.reason_map)
+    except ValueError as exc:
+        print("error: %s" % exc, file=sys.stderr)
+        return 2
     as_of = parse_as_of(args.as_of)
     if as_of is None:
         print("error: --as-of %r is not a readable date"
@@ -1274,7 +1299,8 @@ def main(argv=None):
     summary = summarize(rows, deduped, findings,
                         agent_min=args.agent_min,
                         agent_gap=args.agent_gap,
-                        csat_warn=args.csat_warn)
+                        csat_warn=args.csat_warn,
+                        reason_map=reason_map)
     if args.json:
         report = render_json(args.csv_file, as_of, summary,
                              findings, notes)
